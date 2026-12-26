@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InkRead — Handwritten Text Recognition</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- Title Section -->
+    <header class="hero">
+      <h1>Handwritten Text Recognition</h1>
+      <p>Draw characters on the canvas, upload a document image, or capture handwriting using your camera.</p>
+    </header>
+
+    <!-- Main Two-Column Workspace -->
+    <main class="studio-grid">
+      <!-- Left Column: Input Canvas -->
+      <section class="panel pad-panel" aria-label="Input Canvas">
+        <div class="panel-header">
+          <div>
+            <h2>Input Canvas</h2>
+            <p class="panel-sub">Draw clearly in dark ink, or import a photo</p>
+          </div>
+          <div class="pad-actions-top">
+            <button type="button" class="btn-icon" id="undoBtn" title="Undo last stroke">Undo</button>
+            <button type="button" class="btn-icon" id="clearBtn" title="Clear canvas">Clear</button>
+            <button type="button" class="btn-icon" id="cameraBtn" title="Capture from camera">Camera</button>
+            <label class="btn-icon upload-label" title="Upload an image file">
+              Upload Image
+              <input type="file" id="fileInput" accept="image/*" hidden />
+            </label>
+          </div>
+        </div>
+
+        <!-- Recognition Mode Selector -->
+        <div class="mode-tabs" role="tablist" aria-label="Recognition Mode">
+          <button type="button" class="mode-tab active" data-mode="segmented_emnist" role="tab" aria-selected="true">
+            Letters &amp; Numbers
+          </button>
+          <button type="button" class="mode-tab" data-mode="crnn" role="tab" aria-selected="false">
+            Words &amp; Sentences
+          </button>
+          <button type="button" class="mode-tab" data-mode="segmented_mnist" role="tab" aria-selected="false">
+            Numeric Sequences
+          </button>
+          <button type="button" class="mode-tab" data-mode="emnist_balanced" role="tab" aria-selected="false">
+            Single Character
+          </button>
+          <button type="button" class="mode-tab" data-mode="mnist" role="tab" aria-selected="false">
+            Single Digit (0–9)
+          </button>
+        </div>
+
+        <!-- Drawing Canvas -->
+        <div class="canvas-frame" id="dropZone">
+          <div class="pad-guides" id="padGuides" aria-hidden="true"></div>
+          <canvas id="pad" width="760" height="240"></canvas>
+        </div>
+
+        <!-- Canvas Options & Primary Action -->
+        <div class="pad-footer">
+          <div class="pad-options">
+            <label class="option-item">
+              <span>Stroke Width</span>
+              <input id="brushSize" type="range" min="5" max="24" value="11" />
+            </label>
+            <label class="option-item check">
+              <input type="checkbox" id="guidesChk" checked />
+              <span>Baseline Guides</span>
+            </label>
+            <label class="option-item check">
+              <input type="checkbox" id="deskewChk" checked />
+              <span>Slant Correction</span>
+            </label>
+          </div>
+
+          <button type="button" class="btn-primary" id="readBtn">Recognize Text</button>
+        </div>
+      </section>
+
+      <!-- Right Column: Recognition Output -->
+      <aside class="panel result-panel" aria-label="Recognition Output">
+        <div class="panel-header">
+          <div>
+            <h2>Recognition Output</h2>
+            <p class="panel-sub">Transcribed text and character segmentation</p>
+          </div>
+          <span class="status-badge" id="statusPill">Ready</span>
+        </div>
+
+        <div class="output-card">
+          <div class="output-top">
+            <span class="output-label">Transcribed Text</span>
+            <button type="button" class="btn-copy" id="copyBtn" title="Copy text">Copy</button>
+          </div>
+          <div id="predText" class="output-text">—</div>
+          <div id="predNote" class="output-note">Provide handwriting input and select Recognize Text.</div>
+        </div>
+
+        <div id="detailsArea" class="details-area"></div>
+        <div id="previewArea" class="preview-area"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Live Camera Modal -->
+  <div class="modal-backdrop hidden" id="cameraModal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="cameraTitle">Camera Capture</h2>
+          <p class="panel-sub">Position the handwritten document inside the frame</p>
+        </div>
+        <button type="button" class="btn-icon" id="closeCameraBtn">Close</button>
+      </div>
+      <div class="camera-stage">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <div class="camera-frame-guide" aria-hidden="true"></div>
+      </div>
+      <p class="camera-status" id="cameraStatus"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn-icon" id="flipCameraBtn">Switch Camera</button>
+        <button type="button" class="btn-primary" id="captureBtn">Capture &amp; Recognize</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

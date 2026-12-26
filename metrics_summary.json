@@ -1,0 +1,181 @@
+{
+  "device": "cpu",
+  "models": [
+    {
+      "dataset": "mnist",
+      "display_name": "MNIST Digits",
+      "model_type": "baseline",
+      "num_classes": 10,
+      "params": 421642,
+      "train_seconds": 93.94,
+      "best_val_accuracy": 0.9885,
+      "test_accuracy": 0.9905,
+      "test_macro_f1": 0.9905,
+      "test_top3_accuracy": 0.9999,
+      "history": {
+        "train_loss": [
+          0.9824483093801524,
+          0.4664022133387062,
+          0.4282867850596122,
+          0.41725022046204546
+        ],
+        "val_loss": [
+          0.10848576348982249,
+          0.07866452755178287,
+          0.06799486193419059,
+          0.06887314582138304
+        ],
+        "train_acc": [
+          0.75639340012222,
+          0.9561859965556193,
+          0.9690190922390326,
+          0.9727042091813115
+        ],
+        "val_acc": [
+          0.9799966661110185,
+          0.9876646107684615,
+          0.9883313885647608,
+          0.9884980830138357
+        ]
+      },
+      "checkpoint": "C:\\Users\\RONAK GHOSH\\Documents\\antigravity\\handwritten_character_recognition\\models\\mnist_baseline_best.pt"
+    },
+    {
+      "dataset": "mnist",
+      "display_name": "MNIST Digits",
+      "model_type": "cnn",
+      "num_classes": 10,
+      "params": 491954,
+      "train_seconds": 278.17,
+      "best_val_accuracy": 0.994,
+      "test_accuracy": 0.9959,
+      "test_macro_f1": 0.9959,
+      "test_top3_accuracy": 1.0,
+      "history": {
+        "train_loss": [
+          0.7885340215397072,
+          0.35796742835214135,
+          0.3348540800630718,
+          0.3242521168039882,
+          0.31751354474897386
+        ],
+        "val_loss": [
+          0.1053563592137943,
+          0.0772323590911494,
+          0.06386173438454076,
+          0.0616231839461145,
+          0.06263123567669883
+        ],
+        "train_acc": [
+          0.8396325993963075,
+          0.98229662413659,
+          0.9880928130960538,
+          0.9902594396400066,
+          0.9924260661839596
+        ],
+        "val_acc": [
+          0.9831638606434405,
+          0.9884980830138357,
+          0.9928321386897816,
+          0.9939989998333055,
+          0.9936656109351558
+        ]
+      },
+      "checkpoint": "C:\\Users\\RONAK GHOSH\\Documents\\antigravity\\handwritten_character_recognition\\models\\mnist_cnn_best.pt"
+    },
+    {
+      "dataset": "emnist_balanced",
+      "display_name": "EMNIST Balanced (47 chars)",
+      "model_type": "baseline",
+      "num_classes": 47,
+      "params": 426415,
+      "train_seconds": 360.2,
+      "best_val_accuracy": 0.8724,
+      "test_accuracy": 0.8661,
+      "test_macro_f1": 0.8638,
+      "test_top3_accuracy": 0.9845,
+      "history": {
+        "train_loss": [
+          2.2480349873256458,
+          1.2299727751008163,
+          1.1170984686407355,
+          1.063662620751852,
+          1.0384521544120555
+        ],
+        "val_loss": [
+          0.5818341437806475,
+          0.46547316198653366,
+          0.41680316113411114,
+          0.40146854862253717,
+          0.39501685855236457
+        ],
+        "train_acc": [
+          0.443075256107171,
+          0.7399921197793539,
+          0.7785263987391647,
+          0.7960992907801419,
+          0.8046296296296296
+        ],
+        "val_acc": [
+          0.8177304964539007,
+          0.8515957446808511,
+          0.8654255319148936,
+          0.8715425531914893,
+          0.8724290780141843
+        ]
+      },
+      "checkpoint": "C:\\Users\\RONAK GHOSH\\Documents\\antigravity\\handwritten_character_recognition\\models\\emnist_balanced_baseline_best.pt"
+    },
+    {
+      "dataset": "emnist_balanced",
+      "display_name": "EMNIST Balanced (47 chars)",
+      "model_type": "cnn",
+      "num_classes": 47,
+      "params": 499095,
+      "train_seconds": 866.63,
+      "best_val_accuracy": 0.9053,
+      "test_accuracy": 0.897,
+      "test_macro_f1": 0.8955,
+      "test_top3_accuracy": 0.9933,
+      "history": {
+        "train_loss": [
+          1.9958843924475054,
+          0.8413568219676367,
+          0.7746261482261315,
+          0.7402378639149045,
+          0.7117863536726499,
+          0.6914550141521661,
+          0.6815663418589473
+        ],
+        "val_loss": [
+          0.4588415313274302,
+          0.3722794050865985,
+          0.35337961341472385,
+          0.3216235851987879,
+          0.30355720114200674,
+          0.2925885606319346,
+          0.29212879272217446
+        ],
+        "train_acc": [
+          0.5712470449172576,
+          0.8469759653270291,
+          0.8657702915681639,
+          0.875177304964539,
+          0.8824665090622538,
+          0.8895685579196217,
+          0.8921099290780142
+        ],
+        "val_acc": [
+          0.8516843971631206,
+          0.875709219858156,
+          0.8856382978723404,
+          0.8949468085106383,
+          0.9010638297872341,
+          0.9053191489361702,
+          0.9052304964539007
+        ]
+      },
+      "checkpoint": "C:\\Users\\RONAK GHOSH\\Documents\\antigravity\\handwritten_character_recognition\\models\\emnist_balanced_cnn_best.pt"
+    }
+  ]
+}
