@@ -1,5 +1,3 @@
-const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:7861' : '';
-
 const canvas = document.getElementById('pad');
 const ctx = canvas.getContext('2d');
 const brushInput = document.getElementById('brushSize');
@@ -22,9 +20,92 @@ let currentMode = 'segmented_emnist';
 let isDrawing = false;
 let lastPoint = null;
 let strokesHistory = [];
-let uploadedImageDataUrl = null;
+let uploadedImageEl = null;
 let cameraStream = null;
 let facingMode = 'environment';
+
+let modelMeta = null;
+const ortSessions = {};
+
+async function ensureMeta() {
+  if (modelMeta) return modelMeta;
+  const res = await fetch('onnx_models/model_meta.json');
+  if (!res.ok) throw new Error('Could not load onnx_models/model_meta.json');
+  modelMeta = await res.json();
+  return modelMeta;
+}
+
+async function getSession(modelKey) {
+  if (ortSessions[modelKey]) return ortSessions[modelKey];
+  const meta = await ensureMeta();
+  const info = meta.models[modelKey];
+  if (!info) throw new Error(`Unknown model: ${modelKey}`);
+  statusPill.textContent = 'Loading Model';
+  predNote.textContent = 'Loading neural network in browser...';
+  const session = await ort.InferenceSession.create(info.file, {
+    executionProviders: ['wasm'],
+  });
+  ortSessions[modelKey] = { session, info };
+  return ortSessions[modelKey];
+}
+
+function softmax(logits) {
+  let maxVal = -Infinity;
+  for (let i = 0; i < logits.length; i++) if (logits[i] > maxVal) maxVal = logits[i];
+  const exps = new Float32Array(logits.length);
+  let sum = 0;
+  for (let i = 0; i < logits.length; i++) {
+    const e = Math.exp(logits[i] - maxVal);
+    exps[i] = e;
+    sum += e;
+  }
+  for (let i = 0; i < exps.length; i++) exps[i] /= sum;
+  return exps;
+}
+
+function ctcGreedyDecode(logProbs, timeSteps, numClasses, idxToChar) {
+  let prevId = 0;
+  const chars = [];
+  const confs = [];
+  let runProbs = [];
+
+  for (let t = 0; t < timeSteps; t++) {
+    const off = t * numClasses;
+    let bestId = 0;
+    let bestLp = logProbs[off];
+    for (let c = 1; c < numClasses; c++) {
+      if (logProbs[off + c] > bestLp) {
+        bestLp = logProbs[off + c];
+        bestId = c;
+      }
+    }
+    const prob = Math.exp(bestLp);
+    if (bestId === 0) {
+      if (prevId !== 0 && runProbs.length > 0) {
+        confs.push(runProbs.reduce((a, b) => a + b, 0) / runProbs.length);
+        runProbs = [];
+      }
+      prevId = 0;
+      continue;
+    }
+    if (bestId !== prevId) {
+      if (prevId !== 0 && runProbs.length > 0) {
+        confs.push(runProbs.reduce((a, b) => a + b, 0) / runProbs.length);
+      }
+      chars.push(idxToChar[String(bestId)] || '?');
+      runProbs = [prob];
+    } else {
+      runProbs.push(prob);
+    }
+    prevId = bestId;
+  }
+  if (prevId !== 0 && runProbs.length > 0) {
+    confs.push(runProbs.reduce((a, b) => a + b, 0) / runProbs.length);
+  }
+  const text = chars.join('').trim();
+  const meanConf = confs.length > 0 ? confs.reduce((a, b) => a + b, 0) / confs.length : 0;
+  return { text, confidence: meanConf };
+}
 
 function setMode(mode) {
   currentMode = mode;
@@ -41,9 +122,7 @@ function resetCanvasBackground() {
 }
 
 function saveSnapshot() {
-  if (strokesHistory.length > 25) {
-    strokesHistory.shift();
-  }
+  if (strokesHistory.length > 25) strokesHistory.shift();
   strokesHistory.push(canvas.toDataURL('image/png'));
 }
 
@@ -64,7 +143,7 @@ function undoStroke() {
 function clearPad() {
   resetCanvasBackground();
   strokesHistory = [];
-  uploadedImageDataUrl = null;
+  uploadedImageEl = null;
   saveSnapshot();
   predText.textContent = '—';
   predNote.textContent = 'Canvas cleared. Ready for new input.';
@@ -87,7 +166,7 @@ function getCanvasPoint(evt) {
 
 function beginStroke(evt) {
   evt.preventDefault();
-  uploadedImageDataUrl = null;
+  uploadedImageEl = null;
   isDrawing = true;
   lastPoint = getCanvasPoint(evt);
   ctx.strokeStyle = '#0f172a';
@@ -141,9 +220,9 @@ function loadImageFile(file) {
   if (!file || !file.type.startsWith('image/')) return;
   const reader = new FileReader();
   reader.onload = () => {
-    uploadedImageDataUrl = reader.result;
     const img = new Image();
     img.onload = () => {
+      uploadedImageEl = img;
       drawImageOntoPad(img);
       runPredict();
     };
@@ -162,44 +241,39 @@ function certaintySummary(score) {
 async function runPredict() {
   const mode = currentMode;
   const deskew = deskewChk.checked;
-  const image_b64 = uploadedImageDataUrl || canvas.toDataURL('image/png');
+  const source = uploadedImageEl || canvas;
 
   statusPill.textContent = 'Processing';
-  predNote.textContent = 'Analyzing input...';
+  predNote.textContent = 'Analyzing input in browser...';
 
   try {
-    const res = await fetch(API_BASE + '/api/predict', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_b64, mode, deskew }),
-    });
-    const data = await res.json();
+    if (mode === 'mnist' || mode === 'emnist_balanced') {
+      const prep = InkPreprocess.prepareSingleChar(source, deskew);
+      if (prep.empty) {
+        statusPill.textContent = 'No Input';
+        predText.textContent = '—';
+        predNote.textContent = 'No handwriting detected. Draw on the canvas or upload an image.';
+        detailsArea.innerHTML = '';
+        previewArea.innerHTML = '';
+        return;
+      }
 
-    if (data.error) {
-      statusPill.textContent = 'Error';
-      predText.textContent = '—';
-      predNote.textContent = data.error;
-      return;
-    }
+      const { session, info } = await getSession(mode);
+      const tensorData = InkPreprocess.patchToNormTensor(prep.patch28);
+      const tensor = new ort.Tensor('float32', tensorData, [1, 1, 28, 28]);
+      const outputs = await session.run({ input: tensor });
+      const probs = softmax(outputs.logits.data);
 
-    if (data.empty) {
-      statusPill.textContent = 'No Input';
-      predText.textContent = '—';
-      predNote.textContent = 'No handwriting detected. Draw on the canvas or upload an image.';
-      detailsArea.innerHTML = '';
-      previewArea.innerHTML = '';
-      return;
-    }
+      const indexed = Array.from(probs, (p, i) => ({ label: info.labels[i], probability: p }));
+      indexed.sort((a, b) => b.probability - a.probability);
+      const top5 = indexed.slice(0, 5);
 
-    const outputText = data.text !== undefined ? data.text : data.prediction;
-    statusPill.textContent = 'Done';
-    predText.textContent = outputText || '""';
-    predNote.textContent = certaintySummary(data.confidence || 0);
+      statusPill.textContent = 'Done';
+      predText.textContent = top5[0].label;
+      predNote.textContent = certaintySummary(top5[0].probability);
 
-    let detailsHtml = '';
-    if (data.top_k && data.top_k.length) {
-      detailsHtml += '<div class="details-title">Ranked Candidates</div>';
-      data.top_k.forEach((item) => {
+      let detailsHtml = '<div class="details-title">Ranked Candidates</div>';
+      top5.forEach((item) => {
         const pct = (item.probability * 100).toFixed(1);
         const barWidth = Math.max(4, Math.min(100, Math.round(item.probability * 100)));
         detailsHtml += `
@@ -209,32 +283,126 @@ async function runPredict() {
             <div class="guess-tag">${pct}%</div>
           </div>`;
       });
-    } else if (data.chars && data.chars.length) {
-      detailsHtml += `<div class="details-title">Segmented Characters (${data.chars.length})</div>`;
-      detailsHtml += '<div class="tiles-grid">';
-      for (const ch of data.chars) {
-        const pct = Math.round(ch.confidence * 100);
+      detailsArea.innerHTML = detailsHtml;
+
+      const prevUrl = InkPreprocess.patch28ToDataUrl(prep.patch28);
+      previewArea.innerHTML = `
+        <div class="details-title">Processed Input Preview</div>
+        <img class="preview-img" src="${prevUrl}" alt="Processed preview" />`;
+      return;
+    }
+
+    if (mode === 'segmented_mnist' || mode === 'segmented_emnist') {
+      const baseKey = mode === 'segmented_mnist' ? 'mnist' : 'emnist_balanced';
+      const seg = InkPreprocess.segmentCharacters(source, deskew);
+      if (seg.chars.length === 0) {
+        statusPill.textContent = 'No Input';
+        predText.textContent = '—';
+        predNote.textContent = 'No handwriting detected. Draw on the canvas or upload an image.';
+        detailsArea.innerHTML = '';
+        previewArea.innerHTML = '';
+        return;
+      }
+
+      const { session, info } = await getSession(baseKey);
+      const n = seg.chars.length;
+      const batch = new Float32Array(n * 784);
+      for (let i = 0; i < n; i++) {
+        batch.set(InkPreprocess.patchToNormTensor(seg.chars[i].patch28), i * 784);
+      }
+      const tensor = new ort.Tensor('float32', batch, [n, 1, 28, 28]);
+      const outputs = await session.run({ input: tensor });
+      const logitsAll = outputs.logits.data;
+      const numClasses = info.labels.length;
+
+      let textOut = '';
+      let prevLine = 0;
+      const confs = [];
+      const charTiles = [];
+
+      for (let i = 0; i < n; i++) {
+        const slice = logitsAll.subarray(i * numClasses, (i + 1) * numClasses);
+        const probs = softmax(slice);
+        let bestIdx = 0;
+        for (let c = 1; c < numClasses; c++) if (probs[c] > probs[bestIdx]) bestIdx = c;
+        const ch = info.labels[bestIdx];
+        const conf = probs[bestIdx];
+
+        if (i > 0 && seg.chars[i].lineIdx > prevLine) textOut += '\n';
+        else if (seg.chars[i].spaceBefore) textOut += ' ';
+        textOut += ch;
+        prevLine = seg.chars[i].lineIdx;
+        confs.push(conf);
+
+        charTiles.push({
+          char: ch,
+          confidence: conf,
+          patchUrl: InkPreprocess.patch28ToDataUrl(seg.chars[i].patch28),
+        });
+      }
+
+      const meanConf = confs.reduce((a, b) => a + b, 0) / confs.length;
+      statusPill.textContent = 'Done';
+      predText.textContent = textOut || '""';
+      predNote.textContent = certaintySummary(meanConf);
+
+      let detailsHtml = `<div class="details-title">Segmented Characters (${charTiles.length})</div><div class="tiles-grid">`;
+      for (const tile of charTiles) {
         detailsHtml += `
           <div class="tile-card">
-            <img src="data:image/png;base64,${ch.patch_b64}" alt="${ch.char}" />
-            <div class="tile-char">${ch.char}</div>
-            <div class="tile-score">${pct}%</div>
+            <img src="${tile.patchUrl}" alt="${tile.char}" />
+            <div class="tile-char">${tile.char}</div>
+            <div class="tile-score">${Math.round(tile.confidence * 100)}%</div>
           </div>`;
       }
       detailsHtml += '</div>';
-    }
-    detailsArea.innerHTML = detailsHtml;
+      detailsArea.innerHTML = detailsHtml;
 
-    if (data.preview_b64) {
+      const prevUrl = InkPreprocess.segmentedPreviewDataUrl(seg.binary, seg.width, seg.height, seg.chars);
       previewArea.innerHTML = `
         <div class="details-title">Processed Input Preview</div>
-        <img class="preview-img" src="data:image/png;base64,${data.preview_b64}" alt="Cleaned handwriting preview" />`;
-    } else {
-      previewArea.innerHTML = '';
+        <img class="preview-img" src="${prevUrl}" alt="Processed preview" />`;
+      return;
     }
+
+    // CRNN Words & Sentences mode
+    const strips = InkPreprocess.prepareCrnnStrips(source);
+    if (strips.length === 0) {
+      statusPill.textContent = 'No Input';
+      predText.textContent = '—';
+      predNote.textContent = 'No handwriting detected. Draw on the canvas or upload an image.';
+      detailsArea.innerHTML = '';
+      previewArea.innerHTML = '';
+      return;
+    }
+
+    const { session, info } = await getSession('crnn_word');
+    const lineTexts = [];
+    const lineConfs = [];
+
+    for (const s of strips) {
+      const norm = InkPreprocess.stripToNormTensor(s.strip01);
+      const tensor = new ort.Tensor('float32', norm, [1, 1, 32, s.width]);
+      const outputs = await session.run({ input: tensor });
+      const [tSteps, , numClasses] = outputs.log_probs.dims;
+      const decoded = ctcGreedyDecode(outputs.log_probs.data, tSteps, numClasses, info.idx_to_char);
+      lineTexts.push(decoded.text);
+      lineConfs.push(decoded.confidence);
+    }
+
+    const meanConf = lineConfs.reduce((a, b) => a + b, 0) / lineConfs.length;
+    statusPill.textContent = 'Done';
+    predText.textContent = lineTexts.join('\n') || '""';
+    predNote.textContent = certaintySummary(meanConf);
+    detailsArea.innerHTML = '';
+
+    const prevUrl = InkPreprocess.stripPreviewDataUrl(strips);
+    previewArea.innerHTML = `
+      <div class="details-title">Processed Input Preview</div>
+      <img class="preview-img" src="${prevUrl}" alt="Processed preview" />`;
   } catch (err) {
-    statusPill.textContent = 'Offline';
-    predNote.textContent = 'Could not reach the local server.';
+    statusPill.textContent = 'Error';
+    predNote.textContent = err.message || 'Browser inference failed.';
   }
 }
 
@@ -300,7 +468,7 @@ function stopCameraStream() {
 
 async function openCameraModal() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    predNote.textContent = 'Camera is not supported in this browser — try Upload Photo instead.';
+    predNote.textContent = 'Camera is not supported in this browser — try Upload Image instead.';
     return;
   }
   cameraModal.classList.remove('hidden');
@@ -330,7 +498,6 @@ function captureCameraFrame() {
   }
   const vw = cameraVideo.videoWidth;
   const vh = cameraVideo.videoHeight;
-  // Crop to match the dashed framing guide (inset: 14% top/bottom, 10% left/right)
   const sx = Math.round(vw * 0.10);
   const sy = Math.round(vh * 0.14);
   const sw = Math.round(vw * 0.80);
@@ -341,14 +508,14 @@ function captureCameraFrame() {
   snap.height = sh;
   snap.getContext('2d').drawImage(cameraVideo, sx, sy, sw, sh, 0, 0, sw, sh);
 
-  uploadedImageDataUrl = snap.toDataURL('image/png');
   const img = new Image();
   img.onload = () => {
+    uploadedImageEl = img;
     drawImageOntoPad(img);
     closeCameraModal();
     runPredict();
   };
-  img.src = uploadedImageDataUrl;
+  img.src = snap.toDataURL('image/png');
 }
 
 document.getElementById('cameraBtn').addEventListener('click', openCameraModal);
