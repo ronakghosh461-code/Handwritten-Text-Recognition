@@ -859,7 +859,8 @@ const MODEL_META = {
 const ortSessions = {};
 
 async function fetchModelBytes(relPath) {
-  const candidates = [relPath, 'web/' + relPath, '../' + relPath];
+  const fileName = relPath.split('/').pop();
+  const candidates = [relPath, fileName, 'web/' + relPath, '../' + relPath];
   const tried = [];
   for (const url of candidates) {
     try {
