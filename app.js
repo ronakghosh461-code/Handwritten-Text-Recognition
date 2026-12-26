@@ -24,25 +24,73 @@ let uploadedImageEl = null;
 let cameraStream = null;
 let facingMode = 'environment';
 
-let modelMeta = null;
+const MODEL_META = {
+  models: {
+    mnist: {
+      file: 'onnx_models/mnist_cnn.onnx',
+      labels: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
+    },
+    emnist_balanced: {
+      file: 'onnx_models/emnist_balanced_cnn.onnx',
+      labels: [
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+        'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J',
+        'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
+        'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'd', 'e',
+        'f', 'g', 'h', 'n', 'q', 'r', 't',
+      ],
+    },
+    crnn_word: {
+      file: 'onnx_models/crnn_word.onnx',
+      idx_to_char: {
+        1: '0', 2: '1', 3: '2', 4: '3', 5: '4', 6: '5', 7: '6', 8: '7', 9: '8', 10: '9',
+        11: 'A', 12: 'B', 13: 'C', 14: 'D', 15: 'E', 16: 'F', 17: 'G', 18: 'H', 19: 'I', 20: 'J',
+        21: 'K', 22: 'L', 23: 'M', 24: 'N', 25: 'O', 26: 'P', 27: 'Q', 28: 'R', 29: 'S', 30: 'T',
+        31: 'U', 32: 'V', 33: 'W', 34: 'X', 35: 'Y', 36: 'Z', 37: 'a', 38: 'b', 39: 'c', 40: 'd',
+        41: 'e', 42: 'f', 43: 'g', 44: 'h', 45: 'i', 46: 'j', 47: 'k', 48: 'l', 49: 'm', 50: 'n',
+        51: 'o', 52: 'p', 53: 'q', 54: 'r', 55: 's', 56: 't', 57: 'u', 58: 'v', 59: 'w', 60: 'x',
+        61: 'y', 62: 'z', 63: ' ',
+      },
+    },
+  },
+};
+
 const ortSessions = {};
 
-async function ensureMeta() {
-  if (modelMeta) return modelMeta;
-  const res = await fetch('onnx_models/model_meta.json');
-  if (!res.ok) throw new Error('Could not load onnx_models/model_meta.json');
-  modelMeta = await res.json();
-  return modelMeta;
+async function fetchModelBytes(relPath) {
+  const candidates = [relPath, 'web/' + relPath, '../' + relPath];
+  const tried = [];
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      tried.push(`${url} (HTTP ${res.status})`);
+    } catch (e) {
+      tried.push(`${url} (${e.message})`);
+    }
+  }
+  throw new Error(`Model file not found. Tried: ${tried.join(', ')}`);
 }
 
 async function getSession(modelKey) {
   if (ortSessions[modelKey]) return ortSessions[modelKey];
-  const meta = await ensureMeta();
-  const info = meta.models[modelKey];
+  if (window.location.protocol === 'file:') {
+    throw new Error('Browsers block loading .onnx models from file://. Open via GitHub Pages (https://) or run start_app.bat.');
+  }
+  if (typeof ort === 'undefined') {
+    throw new Error('ONNX Runtime Web failed to load. Check your internet connection.');
+  }
+  ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  ort.env.wasm.numThreads = 1;
+
+  const info = MODEL_META.models[modelKey];
   if (!info) throw new Error(`Unknown model: ${modelKey}`);
   statusPill.textContent = 'Loading Model';
   predNote.textContent = 'Loading neural network in browser...';
-  const session = await ort.InferenceSession.create(info.file, {
+  const modelBytes = await fetchModelBytes(info.file);
+  const session = await ort.InferenceSession.create(modelBytes, {
     executionProviders: ['wasm'],
   });
   ortSessions[modelKey] = { session, info };
